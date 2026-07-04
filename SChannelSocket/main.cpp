@@ -2,7 +2,7 @@
 #include <tchar.h>
 #include "SChannelSocket.h"
 
-#define DESTINATION "www.google.com"
+#define DESTINATION "www.baidu.com"
 #define PORT "443"
 #define PATH "/"
 
@@ -74,8 +74,8 @@ int main()
         return 5;
     }
 
-    SChannelSocket socket;
-    if ((ret = socket.Connect(rawsocket, _T(DESTINATION))))
+    std::unique_ptr<SChannelSocket> socket;
+    if (!(socket = SChannelSocket::Create(rawsocket, _T(DESTINATION), &ret)))
         return ret;
 
     char request[] =
@@ -84,7 +84,7 @@ int main()
         "Connection: close"     "\r\n"
         "\r\n";
 
-    if ((ret = socket.Send(request, sizeof(request) - 1)) < 0)
+    if ((ret = socket->Send(request, sizeof(request) - 1)) < 0)
     {
         printf("Error sending request\n");
         return ret;
@@ -93,7 +93,7 @@ int main()
     for (;;)
     {
         char buffer[512];
-        int r = socket.Receive(buffer, sizeof(buffer));
+        int r = socket->Receive(buffer, sizeof(buffer));
 
         if (r < 0)
         {
@@ -112,7 +112,7 @@ int main()
         }
     }
 
-    socket.Disconnect();
+    socket->Disconnect();
     shutdown(rawsocket, SD_BOTH);
     closesocket(rawsocket);
 }

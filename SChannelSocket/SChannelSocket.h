@@ -4,28 +4,29 @@
 #include <winsock2.h>
 #include <security.h>
 #include <tchar.h>
+#include <memory>
 
 class SChannelSocket
 {
-public:
     SChannelSocket();
-    virtual ~SChannelSocket();
+    int Connect(SOCKET rawsocket, LPCTSTR hostname);
+
+public:
+    ~SChannelSocket();
     SChannelSocket(SChannelSocket&) = delete;
     SChannelSocket(SChannelSocket&&) = delete;
 
-    // Perfroms a TLS handshake on connected rawsocket.
-    // On error, rawsocket becomes unusable. If you want
-    //  to retry, re-call with a new connected rawsocket.
-    //  exception: error -3 does not make it unusable.
-    virtual int Connect(SOCKET rawsocket, LPCTSTR hostname);
-    virtual void Disconnect();
+    friend std::unique_ptr<SChannelSocket> std::make_unique<SChannelSocket>();
+    static std::unique_ptr<SChannelSocket> Create(SOCKET rawsocket, LPCTSTR hostname, int* error = nullptr);
+
+    void Disconnect();
 
     // returns 0 on success, negative on error. all data are sent on success
-    virtual int Send(const void* buffer, int size);
+    int Send(const void* buffer, int size);
 
     // blocks & reads up to size bytes, returns amount of bytes received on success (<= size)
     // returns 0 on disconnect or negative value on error
-    virtual int Receive(void* buffer, int size);
+    int Receive(void* buffer, int size);
 
 private:
     SOCKET m_Socket = INVALID_SOCKET;
@@ -33,9 +34,7 @@ private:
     CtxtHandle m_Context = { };
     SecPkgContext_StreamSizes m_Sizes = { };
 
-    static constexpr int INCOMING_SIZE = 16384 + 512;
-
-    char* m_Incoming = nullptr;
+    char m_Incoming[16384 + 512] = { };
     int m_Received = 0;       // byte count in incoming buffer
     int m_Used = 0;           // byte count of decrypted ciphertext
     int m_Available = 0;      // byte count of available plaintext

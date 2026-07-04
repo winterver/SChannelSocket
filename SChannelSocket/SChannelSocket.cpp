@@ -4,8 +4,19 @@
 #include <cassert>
 #include <iostream>
 
-SChannelSocket::SChannelSocket() : m_Incoming(new char[INCOMING_SIZE] {}) {}
-SChannelSocket::~SChannelSocket() { delete[] m_Incoming; }
+SChannelSocket::SChannelSocket() = default;
+SChannelSocket::~SChannelSocket() = default;
+
+std::unique_ptr<SChannelSocket> SChannelSocket::Create(SOCKET rawsocket, LPCTSTR hostname, int* error)
+{
+    auto ptr = std::make_unique<SChannelSocket>();
+    int ret = ptr->Connect(rawsocket, hostname);
+    if (error)
+        *error = ret;
+    if (ret < 0)
+        return nullptr;
+    return ptr;
+}
 
 int SChannelSocket::Connect(SOCKET rawsocket, LPCTSTR hostname)
 {
@@ -113,7 +124,7 @@ int SChannelSocket::Connect(SOCKET rawsocket, LPCTSTR hostname)
             break;
         }
 
-        if (m_Received == INCOMING_SIZE)
+        if (m_Received == sizeof(m_Incoming))
         {
             // server is sending too much data instead of proper handshake?
             result = -7;
@@ -132,7 +143,7 @@ int SChannelSocket::Connect(SOCKET rawsocket, LPCTSTR hostname)
             m_Received = 0;
         }
 
-        int r = recv(m_Socket, m_Incoming + m_Received, INCOMING_SIZE - m_Received, 0);
+        int r = recv(m_Socket, m_Incoming + m_Received, sizeof(m_Incoming) - m_Received, 0);
         if (r <= 0)
         {
             // server disconnected
@@ -143,21 +154,14 @@ int SChannelSocket::Connect(SOCKET rawsocket, LPCTSTR hostname)
         m_Received += r;
     }
 
-    // zero used fields, allowing re-Connect()
-    // in addition, prepare for Recv()/Send()
+    // zero used fields, prepare for Recv()/Send()
     m_Received = 0;
-    ZeroMemory(m_Incoming, INCOMING_SIZE);
+    ZeroMemory(m_Incoming, sizeof(m_Incoming));
 
     if (result != 0)
     {
         DeleteSecurityContext(context);
         FreeCredentialsHandle(&m_Handle);
-
-        // zero used fields, allowing re-Connect()
-        ZeroMemory(&m_Context, sizeof(m_Context));
-        ZeroMemory(&m_Handle, sizeof(m_Handle));
-        m_Socket = INVALID_SOCKET;
-
         return result;
     }
 
@@ -215,8 +219,8 @@ int SChannelSocket::Send(const void* buffer, int size)
     {
         int use = min(size, m_Sizes.cbMaximumMessage);
 
-        auto wbuffer = std::make_unique<char[]>(INCOMING_SIZE);
-        assert(m_Sizes.cbHeader + m_Sizes.cbMaximumMessage + m_Sizes.cbTrailer <= INCOMING_SIZE);
+        auto wbuffer = std::make_unique<char[]>(sizeof(m_Incoming));
+        assert(m_Sizes.cbHeader + m_Sizes.cbMaximumMessage + m_Sizes.cbTrailer <= sizeof(m_Incoming));
 
         SecBuffer buffers[3];
         buffers[0].BufferType = SECBUFFER_STREAM_HEADER;
@@ -346,14 +350,14 @@ int SChannelSocket::Receive(void* buffer, int size)
                 break;
             }
 
-            if (m_Received == INCOMING_SIZE)
+            if (m_Received == sizeof(m_Incoming))
             {
                 // server is sending too much garbage data instead of proper TLS packet
                 return -1;
             }
 
             // wait for more ciphertext data from server
-            int r = recv(m_Socket, m_Incoming + m_Received, INCOMING_SIZE - m_Received, 0);
+            int r = recv(m_Socket, m_Incoming + m_Received, sizeof(m_Incoming) - m_Received, 0);
             if (r == 0)
             {
                 // server disconnected socket
